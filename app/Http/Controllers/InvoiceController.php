@@ -6,6 +6,7 @@ use App\Http\Requests\GenerateInvoiceFromBillingRequest;
 use App\Http\Requests\SignInvoiceRequest;
 use App\Http\Requests\StoreInvoiceRequest;
 use App\Http\Requests\UpdateInvoiceRequest;
+use App\Mail\InvoiceReceiptMail;
 use App\Mail\InvoiceResendMail;
 use App\Mail\InvoiceSignedAdminNotification;
 use App\Models\Client;
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -114,6 +116,7 @@ class InvoiceController extends Controller
         return Inertia::render('invoices/show', [
             'invoice' => $invoice,
             'role' => $request->user()->actingRole(),
+            'paymentMethods' => Invoice::PAYMENT_METHODS,
         ]);
     }
 
@@ -223,6 +226,23 @@ class InvoiceController extends Controller
      * family, and a therapist's to the clinic — each in its own format. Who
      * may open which is the policy's call, not this method's.
      */
+    /**
+     * The payment receipt for a paid client invoice, rendered on request so
+     * it always reflects the recorded payment.
+     */
+    public function receipt(Request $request, Invoice $invoice, PdfService $pdfService): HttpResponse
+    {
+        $this->assertCanView($invoice, $request->user());
+
+        abort_unless($invoice->status === 'paid' && $invoice->issuesReceipt(), 404);
+
+        return response($pdfService->receipt($invoice), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="receipt-'.$invoice->receiptNumber().'.pdf"',
+            'X-Frame-Options' => 'SAMEORIGIN',
+        ]);
+    }
+
     public function pdf(Request $request, Invoice $invoice, PdfService $pdfService): HttpResponse
     {
         $this->assertCanView($invoice, $request->user());
@@ -415,15 +435,37 @@ class InvoiceController extends Controller
     {
         abort_unless($request->user()->can('markPaid', $invoice), 404);
 
+        if ($invoice->status === 'paid') {
+            throw ValidationException::withMessages([
+                'invoice' => 'This invoice is already marked as paid.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'payment_method' => ['required', 'string', Rule::in(Invoice::PAYMENT_METHODS)],
+            'payment_reference' => ['nullable', 'string', 'max:100'],
+            'paid_date' => ['nullable', 'date', 'before_or_equal:today'],
+        ]);
+
+        $paidDate = $validated['paid_date'] ?? now()->toDateString();
+
         $invoice->update([
             'status' => 'paid',
             'paid_at' => now(),
-            'paid_date' => now()->toDateString(),
+            'paid_date' => $paidDate,
+            'payment_method' => $validated['payment_method'],
+            'payment_reference' => $validated['payment_reference'] ?? null,
             'timeline' => [
                 ...($invoice->timeline ?? []),
-                $this->timelineEntry('Invoice marked as paid'),
+                $this->timelineEntry("Invoice marked as paid ({$validated['payment_method']})"),
             ],
         ]);
+
+        if ($invoice->issuesReceipt()) {
+            foreach ($this->invoiceRecipients($invoice) as $recipientEmail) {
+                Mail::to($recipientEmail)->send(new InvoiceReceiptMail($invoice));
+            }
+        }
 
         if ($invoice->session_id) {
             $session = ScheduleSession::query()->find($invoice->session_id);

@@ -251,6 +251,7 @@ Route::middleware(['auth', 'role:admin'])
         Route::get('invoices/therapist/{user}', [InvoiceController::class, 'byTherapist'])->name('admin.invoices.by-therapist');
         Route::get('invoices/client/{client}', [InvoiceController::class, 'byClient'])->name('admin.invoices.by-client');
         Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('admin.invoices.pdf');
+        Route::get('invoices/{invoice}/receipt', [InvoiceController::class, 'receipt'])->name('admin.invoices.receipt');
         Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])->name('admin.invoices.show');
         Route::get('invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('admin.invoices.edit');
         Route::put('invoices/{invoice}', [InvoiceController::class, 'update'])->name('admin.invoices.update');
@@ -410,6 +411,7 @@ Route::middleware(['auth', 'role:client'])
 
         Route::get('invoices', [InvoiceController::class, 'index'])->name('client.invoices.index');
         Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('client.invoices.pdf');
+        Route::get('invoices/{invoice}/receipt', [InvoiceController::class, 'receipt'])->name('client.invoices.receipt');
         Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])->name('client.invoices.show');
         Route::post('invoices/{invoice}/sign', [InvoiceController::class, 'sign'])->name('client.invoices.sign');
 

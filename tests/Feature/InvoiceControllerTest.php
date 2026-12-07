@@ -249,7 +249,7 @@ test('manually creating an invoice can link it to a session, and paying it then 
     $invoice = Invoice::first();
     expect($invoice->session_id)->toBe($session->id);
 
-    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid")
+    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid", ['payment_method' => 'E-Transfer'])
         ->assertSessionHasNoErrors();
 
     expect($session->refresh()->status)->toBe('completed');
@@ -259,7 +259,7 @@ test('marking an invoice paid also completes its linked session', function () {
     $session = ScheduleSession::factory()->create(['status' => 'inprogress']);
     $invoice = Invoice::factory()->create(['session_id' => $session->id, 'status' => 'sent']);
 
-    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid")
+    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid", ['payment_method' => 'E-Transfer'])
         ->assertSessionHasNoErrors();
 
     $invoice->refresh();

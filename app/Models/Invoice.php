@@ -27,7 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'client_id', 'therapist_id', 'billing_account_id', 'session_id', 'reference', 'invoice_id',
     'services', 'sub_total', 'tax_percentage', 'gst', 'total', 'amount_due', 'invoice_date',
-    'due_date', 'paid_at', 'paid_date', 'status', 'processed_by', 'issued_by_id', 'notes',
+    'due_date', 'paid_at', 'paid_date', 'payment_method', 'payment_reference', 'status', 'processed_by', 'issued_by_id', 'notes',
     'timeline', 'bill_to_name', 'bill_to_email', 'bill_to_phone', 'bill_to_address', 'billed_by',
     'linked_therapist_invoice_id', 'not_signed_invoice', 'signed_invoice',
     'is_monthly', 'period_start', 'period_end', 'monthly_invoice_id',
@@ -36,6 +36,39 @@ class Invoice extends Model
 {
     /** @use HasFactory<InvoiceFactory> */
     use HasFactory;
+
+    /** The ways a payment can be recorded when an invoice is marked paid. */
+    public const PAYMENT_METHODS = [
+        'E-Transfer',
+        'Credit Card',
+        'Debit Card',
+        'Cash',
+        'Cheque',
+        'Direct Deposit',
+        'FSCD Direct Billing',
+        'Insurance Direct Billing',
+        'Other',
+    ];
+
+    /**
+     * Whether a paid invoice gets a client receipt: only the clinic's bill
+     * to a family does. A therapist's bill to the clinic is internal.
+     */
+    public function issuesReceipt(): bool
+    {
+        return $this->billed_by === 'admin';
+    }
+
+    /**
+     * The receipt number, derived from the invoice so it never changes and
+     * never collides: RCT-{year paid}-{invoice id, zero-padded}.
+     */
+    public function receiptNumber(): string
+    {
+        $year = ($this->paid_date ?? $this->paid_at ?? now())->format('Y');
+
+        return sprintf('RCT-%s-%05d', $year, $this->id);
+    }
 
     protected static function booted(): void
     {

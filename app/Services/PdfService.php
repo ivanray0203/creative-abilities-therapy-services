@@ -251,6 +251,38 @@ class PdfService
         return Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,
             'logo' => BrandLogo::dataUri(),
+            ...$this->invoiceParties($invoice, $intake),
+            'parentSignature' => $parentSignature,
+            'directorSignature' => $directorImage,
+        ])->output();
+    }
+
+    /**
+     * The payment receipt for a paid client invoice
+     * (resources/views/pdf/receipt.blade.php): the same letterhead, parties
+     * and line items as the invoice, with the payment recorded against it
+     * and a zero balance — proof of payment for insurance claims.
+     */
+    public function receipt(Invoice $invoice): string
+    {
+        $invoice->loadMissing(['client.originalIntake', 'client.user']);
+
+        return Pdf::loadView('pdf.receipt', [
+            'invoice' => $invoice,
+            'logo' => BrandLogo::dataUri(),
+            ...$this->invoiceParties($invoice, $invoice->client?->originalIntake),
+        ])->output();
+    }
+
+    /**
+     * Who the invoice is addressed to and which child it is for, shared by
+     * the invoice and its receipt.
+     *
+     * @return array{billTo: array{name: string, address: array<int, string>}, clientDetails: array{name: string, date_of_birth: string, number: string}}
+     */
+    private function invoiceParties(Invoice $invoice, ?Intake $intake): array
+    {
+        return [
             'billTo' => [
                 // The invoice is addressed to whoever is billed, falling back
                 // to the parent captured on the intake.
@@ -264,9 +296,7 @@ class PdfService
                 // The clinic's own file number for the child.
                 'number' => $invoice->client?->id !== null ? (string) $invoice->client->id : '',
             ],
-            'parentSignature' => $parentSignature,
-            'directorSignature' => $directorImage,
-        ])->output();
+        ];
     }
 
     /**

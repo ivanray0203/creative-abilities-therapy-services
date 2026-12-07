@@ -91,6 +91,9 @@ export interface Invoice {
     due_date: string | null;
     paid_at: string | null;
     paid_date: string | null;
+    /** How it was paid, recorded when an admin marks it paid. */
+    payment_method: string | null;
+    payment_reference: string | null;
     status: InvoiceStatus;
     processed_by: string | null;
     issued_by_id: number | null;
