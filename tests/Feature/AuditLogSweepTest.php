@@ -49,7 +49,7 @@ test('toggling a service visibility writes a Services system log', function () {
 test('marking an invoice paid writes an Invoices system log', function () {
     $invoice = Invoice::factory()->create(['status' => 'sent']);
 
-    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid")
+    $this->actingAs(adminUser())->post("/admin/invoices/{$invoice->id}/mark-paid", ['payment_method' => 'E-Transfer'])
         ->assertSessionHasNoErrors();
 
     $log = SystemLog::where('action', 'Marked invoice paid')->first();

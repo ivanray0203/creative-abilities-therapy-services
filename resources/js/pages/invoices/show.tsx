@@ -5,12 +5,14 @@ import {
     FileCheck2,
     PenLine,
     Printer,
+    ReceiptText,
     Send,
     Trash,
 } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { useState } from 'react';
 
+import DocumentViewerModal from '@/components/document-viewer-modal';
 import InvoiceDocumentModal from '@/components/invoices/invoice-document-modal';
 import InvoicePdfViewModal from '@/components/invoices/invoice-pdf-view-modal';
 import InvoicePrintable from '@/components/invoices/invoice-printable';
@@ -26,6 +28,8 @@ import type { Invoice } from '@/types/invoice';
 interface InvoiceShowProps {
     invoice: Invoice;
     role: 'admin' | 'therapist' | 'client';
+    /** The methods an admin can record when marking an invoice paid. */
+    paymentMethods: string[];
 }
 
 const BASE_PATHS: Record<InvoiceShowProps['role'], string> = {
@@ -38,8 +42,13 @@ const BASE_PATHS: Record<InvoiceShowProps['role'], string> = {
  * Shared invoice detail page, rendered for admin/therapist/client with
  * role-gated actions — reference: cats-frontend/src/pages/admin/InvoiceDetailPage.tsx.
  */
-export default function InvoiceShow({ invoice, role }: InvoiceShowProps) {
+export default function InvoiceShow({
+    invoice,
+    role,
+    paymentMethods,
+}: InvoiceShowProps) {
     const [pdfOpen, setPdfOpen] = useState(false);
+    const [receiptOpen, setReceiptOpen] = useState(false);
     const [markPaidOpen, setMarkPaidOpen] = useState(false);
     const [signOpen, setSignOpen] = useState(false);
     const basePath = BASE_PATHS[role];
@@ -48,6 +57,11 @@ export default function InvoiceShow({ invoice, role }: InvoiceShowProps) {
     const canMarkPaid =
         role === 'admin' && !['paid', 'refunded'].includes(invoice.status);
     const canDelete = role === 'admin';
+    // Only the clinic's bill to a family gets a receipt, once it is paid.
+    const hasReceipt =
+        invoice.status === 'paid' &&
+        invoice.billed_by === 'admin' &&
+        role !== 'therapist';
     // The parent signs their own copy once; afterwards everyone just sees
     // that the signed PDF is on file.
     const canSign = role === 'client' && !invoice.signed_invoice;
@@ -93,6 +107,15 @@ export default function InvoiceShow({ invoice, role }: InvoiceShowProps) {
                         >
                             <Printer /> Print / PDF
                         </Button>
+                        {hasReceipt && (
+                            <Button
+                                variant="outline"
+                                className="rounded-[10px]"
+                                onClick={() => setReceiptOpen(true)}
+                            >
+                                <ReceiptText /> Receipt
+                            </Button>
+                        )}
                         {canResend && (
                             <Button
                                 variant="outline"
@@ -132,6 +155,34 @@ export default function InvoiceShow({ invoice, role }: InvoiceShowProps) {
                         )}
                     </div>
                 </div>
+
+                {invoice.status === 'paid' && (
+                    <div className="flex items-center gap-3 rounded-[10px] border border-green-400 bg-green-50 p-4 text-green-900">
+                        <CheckCircle className="h-5 w-5 shrink-0" />
+                        <p className="text-sm">
+                            Paid
+                            {invoice.paid_date &&
+                                ` on ${new Date(`${invoice.paid_date.slice(0, 10)}T00:00:00`).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })}`}
+                            {invoice.payment_method &&
+                                ` by ${invoice.payment_method}`}
+                            {invoice.payment_reference &&
+                                ` (ref. ${invoice.payment_reference})`}
+                            .
+                            {hasReceipt && (
+                                <>
+                                    {' '}
+                                    <button
+                                        type="button"
+                                        onClick={() => setReceiptOpen(true)}
+                                        className="underline"
+                                    >
+                                        View the receipt
+                                    </button>
+                                </>
+                            )}
+                        </p>
+                    </div>
+                )}
 
                 {canSign && (
                     <div className="flex flex-col gap-3 rounded-[10px] border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -199,9 +250,23 @@ export default function InvoiceShow({ invoice, role }: InvoiceShowProps) {
                     onClose={() => setSignOpen(false)}
                 />
             )}
+            {hasReceipt && (
+                <DocumentViewerModal
+                    document={
+                        receiptOpen
+                            ? {
+                                  title: `Receipt for invoice ${invoice.invoice_id ?? invoice.id}`,
+                                  url: `${basePath}/${invoice.id}/receipt`,
+                              }
+                            : null
+                    }
+                    onClose={() => setReceiptOpen(false)}
+                />
+            )}
             {canMarkPaid && (
                 <MarkAsPaidModal
                     invoice={invoice}
+                    paymentMethods={paymentMethods}
                     isOpen={markPaidOpen}
                     onClose={() => setMarkPaidOpen(false)}
                 />
