@@ -8,7 +8,9 @@ use App\Mail\CareerApplicationInterviewRescheduledMail;
 use App\Mail\CareerApplicationInterviewScheduledMail;
 use App\Mail\CareerApplicationUnderReviewMail;
 use App\Mail\LoginCredentialsMail;
+use App\Mail\OnboardingSubmittedAdminNotification;
 use App\Models\Application;
+use App\Models\User;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -65,6 +67,33 @@ class ApplicationNotifier
     public static function hired(Application $application): void
     {
         self::send($application, new CareerApplicationHiredMail($application));
+    }
+
+    /**
+     * The one admin-facing alert here: the candidate has handed in every
+     * onboarding document and their SIN. Goes to the active admins who get
+     * new-application emails, the same people who hear about offers.
+     */
+    public static function onboardingSubmitted(Application $application): void
+    {
+        $adminEmails = User::query()
+            ->role('admin')
+            ->where('is_active', true)
+            ->where('new_applications', true)
+            ->pluck('email');
+
+        if ($adminEmails->isEmpty()) {
+            return;
+        }
+
+        try {
+            Mail::to($adminEmails)->send(new OnboardingSubmittedAdminNotification($application, $application->requiredDocuments()));
+        } catch (\Throwable $exception) {
+            Log::error('Failed to queue an onboarding submitted notification.', [
+                'application_id' => $application->id,
+                'error' => $exception->getMessage(),
+            ]);
+        }
     }
 
     private static function send(Application $application, Mailable $mailable): void

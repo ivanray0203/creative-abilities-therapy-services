@@ -330,7 +330,7 @@ export default function TherapistProfile({
                                     </Label>
                                     <Input
                                         id="profile-sin"
-                                        type="password"
+                                        type="text"
                                         inputMode="numeric"
                                         autoComplete="off"
                                         maxLength={11}
@@ -357,8 +357,8 @@ export default function TherapistProfile({
                                         </p>
                                     ) : (
                                         <p className="mt-1 text-xs text-muted-foreground">
-                                            Stored securely. It cannot be shown
-                                            back once saved.
+                                            Stored encrypted. Only clinic admins
+                                            can see it, for payroll.
                                         </p>
                                     )}
                                 </div>

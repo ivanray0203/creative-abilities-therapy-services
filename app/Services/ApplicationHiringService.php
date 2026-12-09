@@ -127,6 +127,16 @@ class ApplicationHiringService
     }
 
     /**
+     * Whether the candidate has handed in every required document and
+     * their SIN, which is what hiring waits on.
+     */
+    public function isOnboardingComplete(Application $application): bool
+    {
+        return $this->missingDocuments($application) === []
+            && ($this->teamMemberFor($application)?->hasSin() ?? false);
+    }
+
+    /**
      * Activates the team member created at onboarding. The rate was agreed
      * on the signed offer, so nothing is asked for here.
      */
