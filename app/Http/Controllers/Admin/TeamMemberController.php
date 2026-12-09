@@ -12,6 +12,8 @@ use App\Models\InvoiceService;
 use App\Models\ScheduleSession;
 use App\Models\TeamMember;
 use App\Models\User;
+use App\Services\ApplicationHiringService;
+use App\Services\ApplicationNotifier;
 use App\Services\AuditLogger;
 use App\Services\GoogleDrive\DriveStorage;
 use App\Services\PdfService;
@@ -90,6 +92,8 @@ class TeamMemberController extends Controller
     public function show(TeamMember $teamMember): Response
     {
         $teamMember->load('user', 'application', 'invoiceServiceRates');
+        // The overview shows the SIN masked to its last three digits.
+        $teamMember->makeVisible('sin_number');
 
         $documents = $this->documentsFor($teamMember);
         $requiredDocuments = $teamMember->requiredDocuments();
@@ -334,6 +338,8 @@ class TeamMemberController extends Controller
     {
         $teamMember = TeamMember::query()->where('user_id', $request->user()->id)->firstOrFail();
         $teamMember->load('user');
+        // Their own SIN, so the profile can show it back to them.
+        $teamMember->makeVisible('sin_number');
 
         $documents = $this->documentsFor($teamMember);
         $requiredDocuments = $teamMember->requiredDocuments();
@@ -424,11 +430,14 @@ class TeamMemberController extends Controller
      * hand in what they have and come back for the rest; the SIN is
      * required until one is on file. Hire is held until both are complete.
      */
-    public function submitOnboarding(Request $request, DriveStorage $drive): RedirectResponse
+    public function submitOnboarding(Request $request, DriveStorage $drive, ApplicationHiringService $hiringService): RedirectResponse
     {
         $teamMember = TeamMember::query()->where('user_id', $request->user()->id)->firstOrFail();
 
         abort_unless($teamMember->employment_status === 'onboarding', 403);
+
+        $application = $teamMember->application;
+        $wasComplete = $application !== null && $hiringService->isOnboardingComplete($application);
 
         $validated = $request->validate([
             'documents' => ['nullable', 'array'],
@@ -473,6 +482,11 @@ class TeamMemberController extends Controller
         $this->refreshDocumentsCache($teamMember);
 
         AuditLogger::log('Submitted onboarding', 'Users', "{$request->user()->email} submitted onboarding details");
+
+        // Tell the admins once, on the submission that completes onboarding.
+        if ($application !== null && ! $wasComplete && $hiringService->isOnboardingComplete($application)) {
+            ApplicationNotifier::onboardingSubmitted($application);
+        }
 
         return back()->with('success', 'Onboarding details saved.');
     }
@@ -561,9 +575,9 @@ class TeamMemberController extends Controller
     {
         return collect($validated)
             ->except(['email', 'first_name', 'last_name'])
-            // The SIN is stored one-way hashed, so the form has nothing to
-            // render back into the field and always posts it blank. Writing
-            // that through would wipe a number the record cannot reproduce.
+            // The edit form never receives the SIN, so it posts it blank
+            // unless the admin types a new one. Writing that through would
+            // wipe the number on file.
             ->reject(fn (mixed $value, string $key): bool => $key === 'sin_number' && blank($value))
             ->all();
     }

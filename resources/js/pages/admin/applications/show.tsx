@@ -31,6 +31,7 @@ import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import AdminLayout from '@/layouts/admin-layout';
 import { capitalize, formatDate, getInitials } from '@/lib/helpers';
+import { maskSIN } from '@/lib/mask-sin';
 import type {
     Application,
     ApplicationOnboarding,
@@ -71,6 +72,7 @@ export default function AdminApplicationShow({
     );
     const missingDocuments = onboarding?.missing_documents ?? [];
     const hasSin = onboarding?.has_sin ?? false;
+    const [showSin, setShowSin] = useState(false);
     const documentsComplete =
         isOnboarding && missingDocuments.length === 0 && hasSin;
 
@@ -459,8 +461,28 @@ export default function AdminApplicationShow({
                                     }
                                 >
                                     Social Insurance Number (SIN)
-                                    {hasSin ? ' on file' : ' not entered yet'}
+                                    {hasSin ? ':' : ' not entered yet'}
                                 </span>
+                                {onboarding.sin_number && (
+                                    <>
+                                        <span className="font-mono">
+                                            {showSin
+                                                ? onboarding.sin_number
+                                                : maskSIN(
+                                                      onboarding.sin_number,
+                                                  )}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="text-primary underline"
+                                            onClick={() =>
+                                                setShowSin((value) => !value)
+                                            }
+                                        >
+                                            {showSin ? 'Hide' : 'Show'}
+                                        </button>
+                                    </>
+                                )}
                             </p>
                         </div>
 

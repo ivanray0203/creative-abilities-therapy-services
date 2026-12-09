@@ -200,7 +200,7 @@ export default function OnboardingTab({
                         </Label>
                         <Input
                             id="onboarding-sin"
-                            type="password"
+                            type="text"
                             inputMode="numeric"
                             autoComplete="off"
                             maxLength={11}
@@ -224,8 +224,8 @@ export default function OnboardingTab({
                             </p>
                         ) : (
                             <p className="text-xs text-muted-foreground">
-                                Stored securely. It cannot be shown back once
-                                saved.
+                                Stored encrypted. Only clinic admins can see it,
+                                for payroll.
                             </p>
                         )}
                     </div>
