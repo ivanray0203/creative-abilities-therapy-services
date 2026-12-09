@@ -123,7 +123,7 @@ class ApplicationController extends Controller
      * position requires, what the candidate has uploaded through their
      * profile, and what is still outstanding. Null until onboarding starts.
      *
-     * @return array{required_documents: array<int, string>, missing_documents: array<int, string>, has_sin: bool, documents: array<int, array<string, mixed>>}|null
+     * @return array{required_documents: array<int, string>, missing_documents: array<int, string>, has_sin: bool, sin_number: string|null, documents: array<int, array<string, mixed>>}|null
      */
     private function onboardingFor(Application $application, ApplicationHiringService $hiringService): ?array
     {
@@ -154,6 +154,8 @@ class ApplicationController extends Controller
             'required_documents' => $application->requiredDocuments(),
             'missing_documents' => $hiringService->missingDocuments($application),
             'has_sin' => $teamMember?->hasSin() ?? false,
+            // Shown to the admin reviewing onboarding, for payroll set-up.
+            'sin_number' => $teamMember?->formattedSin(),
             'documents' => $documents,
         ];
     }

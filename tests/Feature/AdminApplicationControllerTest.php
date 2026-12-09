@@ -7,6 +7,7 @@ use App\Mail\CareerApplicationInterviewScheduledMail;
 use App\Mail\CareerApplicationUnderReviewMail;
 use App\Mail\LoginCredentialsMail;
 use App\Mail\OfferLetterMail;
+use App\Mail\OnboardingSubmittedAdminNotification;
 use App\Models\Application;
 use App\Models\Career;
 use App\Models\ClientDocument;
@@ -287,7 +288,7 @@ test('the onboarding form takes the required documents and the SIN together', fu
 
     expect(ClientDocument::where('user_id', $user->id)->pluck('doc_type')->sort()->values()->all())
         ->toBe(["Driver's License", 'Void Cheque / Direct Deposit Information'])
-        ->and($user->teamMember->refresh()->getRawOriginal('sin_number'))->toBe(hash('sha256', '046454286'))
+        ->and($user->teamMember->refresh()->sin_number)->toBe('046454286')
         ->and(app(ApplicationHiringService::class)->missingDocuments($application))
         ->toBe(['Criminal Record / Vulnerable Sector Check']);
 
@@ -299,7 +300,80 @@ test('the onboarding form takes the required documents and the SIN together', fu
     ])->assertSessionHasNoErrors();
 
     expect(app(ApplicationHiringService::class)->missingDocuments($application))->toBe([])
-        ->and($user->teamMember->refresh()->getRawOriginal('sin_number'))->toBe(hash('sha256', '046454286'));
+        ->and($user->teamMember->refresh()->sin_number)->toBe('046454286');
+});
+
+test('the admin reviewing onboarding can see the SIN the candidate entered', function () {
+    [$application, $user] = onboardingCandidate([]);
+
+    $this->actingAs(adminUser())->get("/admin/applications/{$application->id}")
+        ->assertInertia(fn ($page) => $page
+            ->where('onboarding.has_sin', false)
+            ->where('onboarding.sin_number', null)
+        );
+
+    $user->teamMember->update(['sin_number' => '046-454-286']);
+
+    $this->actingAs(adminUser())->get("/admin/applications/{$application->id}")
+        ->assertInertia(fn ($page) => $page
+            ->where('onboarding.has_sin', true)
+            ->where('onboarding.sin_number', '046 454 286')
+        );
+});
+
+test('the admins are emailed once the candidate has submitted every document and their SIN', function () {
+    Storage::fake('public');
+    Mail::fake();
+
+    $admin = adminUser();
+    $mutedAdmin = User::factory()->admin()->create(['new_applications' => false]);
+    [$application, $user] = onboardingCandidate([], 'Behavioural & Developmental Aide');
+
+    // Two of three documents: onboarding is not complete yet.
+    $this->actingAs($user)->post('/therapist/profile/onboarding', [
+        'documents' => [
+            0 => ['type' => "Driver's License", 'file' => UploadedFile::fake()->create('licence.pdf', 100, 'application/pdf')],
+            1 => ['type' => 'Void Cheque / Direct Deposit Information', 'file' => UploadedFile::fake()->create('cheque.png', 100, 'image/png')],
+        ],
+        'sin_number' => '046-454-286',
+    ])->assertSessionHasNoErrors();
+
+    Mail::assertNotQueued(OnboardingSubmittedAdminNotification::class);
+
+    $this->actingAs($user)->post('/therapist/profile/onboarding', [
+        'documents' => [
+            0 => ['type' => 'Criminal Record / Vulnerable Sector Check', 'file' => UploadedFile::fake()->create('check.pdf', 100, 'application/pdf')],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    Mail::assertQueued(OnboardingSubmittedAdminNotification::class, 1);
+    Mail::assertQueued(
+        OnboardingSubmittedAdminNotification::class,
+        fn (OnboardingSubmittedAdminNotification $mail): bool => $mail->hasTo($admin->email)
+            && ! $mail->hasTo($mutedAdmin->email)
+            && $mail->application->is($application),
+    );
+
+    // Replacing a document after that does not email the admins again.
+    $this->actingAs($user)->post('/therapist/profile/onboarding', [
+        'documents' => [
+            0 => ['type' => "Driver's License", 'file' => UploadedFile::fake()->create('licence-new.pdf', 100, 'application/pdf')],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    Mail::assertQueued(OnboardingSubmittedAdminNotification::class, 1);
+});
+
+test('the onboarding submitted email lists the documents and links to the application', function () {
+    [$application] = onboardingCandidate([], 'Behavioural & Developmental Aide');
+
+    $mail = new OnboardingSubmittedAdminNotification($application, $application->requiredDocuments());
+
+    $mail->assertHasSubject("Onboarding documents submitted - {$application->first_name} {$application->last_name}");
+    $mail->assertSeeInHtml(route('admin.applications.show', $application), false);
+    $mail->assertSeeInText('View the Submitted Documents');
+    $mail->assertSeeInText("Driver's License", false);
+    $mail->assertSeeInText('Criminal Record / Vulnerable Sector Check');
 });
 
 test('the onboarding form requires a valid SIN until one is on file', function () {

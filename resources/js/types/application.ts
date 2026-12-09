@@ -121,6 +121,8 @@ export interface ApplicationOnboarding {
     missing_documents: string[];
     /** Whether the candidate has entered their SIN (required to hire). */
     has_sin: boolean;
+    /** The SIN grouped as "123 456 789", or null until it is entered. */
+    sin_number: string | null;
     documents: OnboardingDocument[];
 }
 

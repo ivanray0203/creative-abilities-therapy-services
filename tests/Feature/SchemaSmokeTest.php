@@ -73,14 +73,13 @@ test('client services, sessions, and invoices link together', function () {
         ->and($clientService->fresh()->sessions->first()->id)->toBe($session->id);
 });
 
-test('team member SIN is stored one-way hashed, never plaintext', function () {
+test('team member SIN is stored encrypted, never plaintext', function () {
     $teamMember = TeamMember::factory()->create([
-        'sin_number' => '123456789',
+        'sin_number' => '123-456-789',
     ]);
 
-    expect($teamMember->fresh()->sin_number)
-        ->not->toBe('123456789')
-        ->toBe(hash('sha256', '123456789'));
+    expect($teamMember->fresh()->getRawOriginal('sin_number'))->not->toContain('123456789')
+        ->and($teamMember->fresh()->sin_number)->toBe('123456789');
 });
 
 test('application links to a career posting and can become hired', function () {

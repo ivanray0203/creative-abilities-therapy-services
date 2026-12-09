@@ -58,19 +58,24 @@ test('an admin can create a team member which creates a paired user', function (
     expect($teamMember->position)->toBe('Occupational Therapist');
 });
 
-test('SIN is hashed on write and never exposed as the submitted plaintext', function () {
-    $payload = validTeamMemberPayload(['email' => 'sin.test@example.com', 'sin_number' => '123456789']);
+test('SIN is encrypted on write and only sent to the pages that need it', function () {
+    $payload = validTeamMemberPayload(['email' => 'sin.test@example.com', 'sin_number' => '123 456 789']);
 
     $response = $this->actingAs(adminUser())->post('/admin/team', $payload);
     $response->assertSessionHasNoErrors();
 
     $teamMember = TeamMember::whereHas('user', fn ($q) => $q->where('email', 'sin.test@example.com'))->first();
-    expect($teamMember->sin_number)->not->toBe('123456789');
-    expect($teamMember->sin_number)->toBe(hash('sha256', '123456789'));
+    expect($teamMember->getRawOriginal('sin_number'))->not->toContain('123456789')
+        ->and($teamMember->sin_number)->toBe('123456789')
+        ->and($teamMember->formattedSin())->toBe('123 456 789')
+        ->and($teamMember->toArray())->not->toHaveKey('sin_number');
 
-    $showResponse = $this->actingAs(adminUser())->get("/admin/team/{$teamMember->id}");
-    $showResponse->assertOk();
-    expect($showResponse->getContent())->not->toContain('123456789');
+    // The team list never carries it; the admin's profile view does, masked on screen.
+    $indexResponse = $this->actingAs(adminUser())->get('/admin/team');
+    expect($indexResponse->getContent())->not->toContain('123456789');
+
+    $this->actingAs(adminUser())->get("/admin/team/{$teamMember->id}")
+        ->assertInertia(fn ($page) => $page->where('teamMember.sin_number', '123456789'));
 });
 
 test('updating access syncs the linked user is_active state per employment status', function () {
@@ -330,8 +335,8 @@ test('editing a team member renames the paired user account', function () {
 });
 
 /**
- * The SIN is hashed on write and never rendered back, so the form posts it
- * blank on every edit. Writing that through wiped the stored hash.
+ * The edit form is never sent the SIN, so it posts it blank on every edit.
+ * Writing that through would wipe the number on file.
  */
 test('editing a team member keeps a SIN the form could not render back', function () {
     $therapist = therapistUser();
@@ -340,19 +345,16 @@ test('editing a team member keeps a SIN the form could not render back', functio
         'sin_number' => '123456789',
     ]);
 
-    $hashed = $teamMember->getRawOriginal('sin_number');
-    expect($hashed)->toBe(hash('sha256', '123456789'));
-
     $this->actingAs(adminUser())
         ->put("/admin/team/{$teamMember->id}", validTeamMemberPayload(['sin_number' => '']))
         ->assertSessionHasNoErrors();
 
-    expect($teamMember->refresh()->getRawOriginal('sin_number'))->toBe($hashed);
+    expect($teamMember->refresh()->sin_number)->toBe('123456789');
 
     // A SIN that is actually typed in still replaces the old one.
     $this->actingAs(adminUser())
         ->put("/admin/team/{$teamMember->id}", validTeamMemberPayload(['sin_number' => '987654321']))
         ->assertSessionHasNoErrors();
 
-    expect($teamMember->refresh()->getRawOriginal('sin_number'))->toBe(hash('sha256', '987654321'));
+    expect($teamMember->refresh()->sin_number)->toBe('987654321');
 });

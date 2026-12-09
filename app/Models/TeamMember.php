@@ -4,11 +4,15 @@ namespace App\Models;
 
 use App\Support\OnboardingDocuments;
 use Database\Factories\TeamMemberFactory;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Crypt;
 
 /**
  * @property array<int, string>|null $credentials
@@ -27,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'availability', 'documents', 'secondary_email', 'birthdate', 'required_documents',
     'sin_number', 'license_number', 'years_of_experience',
 ])]
+#[Hidden(['sin_number'])]
 class TeamMember extends Model
 {
     /** @use HasFactory<TeamMemberFactory> */
@@ -52,21 +57,47 @@ class TeamMember extends Model
     }
 
     /**
-     * SIN is stored one-way hashed (SHA-256), matching the reference
-     * implementation — plaintext is never persisted or retrievable.
+     * The SIN is stored encrypted with the app key, so admins can read it
+     * back for payroll. Only the nine digits are kept: "123 456 789" and
+     * "123-456-789" are both stored as "123456789".
      *
-     * Spaces and dashes are dropped first, so "123 456 789" and
-     * "123-456-789" hash the same as "123456789".
+     * It is hidden from serialization, so a page only gets it when its
+     * controller asks for it with makeVisible().
+     *
+     * @return Attribute<string|null, string|null>
      */
-    public function setSinNumberAttribute(?string $value): void
+    protected function sinNumber(): Attribute
     {
-        $this->attributes['sin_number'] = $value === null ? null : hash('sha256', preg_replace('/\D/', '', $value) ?? $value);
+        return Attribute::make(
+            get: function (?string $value): ?string {
+                if (blank($value)) {
+                    return null;
+                }
+
+                try {
+                    return Crypt::decryptString($value);
+                } catch (DecryptException) {
+                    return null;
+                }
+            },
+            set: fn (?string $value): ?string => blank($value)
+                ? null
+                : Crypt::encryptString(preg_replace('/\D/', '', $value) ?? $value),
+        );
+    }
+
+    /** The SIN grouped for reading, e.g. "123 456 789". */
+    public function formattedSin(): ?string
+    {
+        $sin = $this->sin_number;
+
+        return $sin === null ? null : trim(chunk_split($sin, 3, ' '));
     }
 
     /** Whether a SIN is on file. Onboarding cannot finish without one. */
     public function hasSin(): bool
     {
-        return filled($this->attributes['sin_number'] ?? null);
+        return filled($this->sin_number);
     }
 
     /**
