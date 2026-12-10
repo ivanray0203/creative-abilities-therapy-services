@@ -41,7 +41,7 @@ use Illuminate\Support\Carbon;
     'candidate_rating', 'hired', 'declined', 'availability', 'availability_notes', 'references', 'resident_status',
     'reference_number', 'offer_sent_at', 'offer_expires_at', 'offer_letter',
     'offer_letter_drive_file_id', 'signed_offer_letter', 'signed_offer_letter_drive_file_id',
-    'offer_accepted_at', 'offer_declined_at', 'onboarding_started_at',
+    'offer_accepted_at', 'offer_declined_at', 'onboarding_started_at', 'entered_manually_by_id',
 ])]
 class Application extends Model
 {
@@ -188,5 +188,22 @@ class Application extends Model
     public function teamMember(): HasMany
     {
         return $this->hasMany(TeamMember::class, 'application_id');
+    }
+
+    /**
+     * The admin who typed this application in for someone already
+     * onboarding on the old system.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function enteredManuallyBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'entered_manually_by_id');
+    }
+
+    /** Whether an admin entered this application, skipping the career form and offer. */
+    public function isManualEntry(): bool
+    {
+        return $this->entered_manually_by_id !== null;
     }
 }

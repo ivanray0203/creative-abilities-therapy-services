@@ -46,7 +46,8 @@ export default function UploadDocumentModal({
     onClose,
     uploadUrl,
 }: {
-    teamMember: TeamMember;
+    /** Only the id is used, to build the admin upload URL. */
+    teamMember: Pick<TeamMember, 'id'>;
     /** The required documents, offered as the document type. */
     documentTypes: string[];
     isOpen: boolean;
