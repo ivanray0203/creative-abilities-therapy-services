@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\StoreOnboardingApplicantRequest;
 use App\Http\Requests\Admin\UpdateApplicationRequest;
 use App\Models\Application;
 use App\Models\Career;
@@ -13,6 +14,7 @@ use App\Services\ApplicationNotifier;
 use App\Services\AuditLogger;
 use App\Services\Interviews\MeetingLinkGenerator;
 use App\Services\OfferLetterService;
+use App\Services\ReferenceNumberGenerator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -85,7 +87,60 @@ class ApplicationController extends Controller
             'applications' => $applications,
             'stats' => $stats,
             'filters' => ['search' => $search, 'status' => $status],
+            'careers' => Career::query()->orderBy('position')->get(['id', 'position']),
         ]);
+    }
+
+    /**
+     * Adds someone who is already onboarding on the clinic's old system.
+     * The application is created straight at onboarding, without the career
+     * form, interview or offer letter, and then onboarding starts exactly as
+     * it does after a signed offer: a portal account, a team member held at
+     * onboarding, and the login email with the documents to upload.
+     */
+    public function storeOnboarding(StoreOnboardingApplicantRequest $request, ApplicationHiringService $hiringService, ReferenceNumberGenerator $referenceNumbers): RedirectResponse
+    {
+        $validated = $request->validated();
+        $career = Career::query()->findOrFail($request->integer('position_id'));
+
+        [$application, $rawPassword] = DB::transaction(function () use ($validated, $career, $request, $hiringService, $referenceNumbers): array {
+            $application = Application::query()->create([
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'],
+                'position_id' => $career->id,
+                'position_applied' => $career->position,
+                'hourly_rate' => $validated['hourly_rate'],
+                'preferred_start_date' => $validated['start_date'] ?? null,
+                'application_status' => 'onboarding',
+                'onboarding_started_at' => now(),
+                'reference_number' => $referenceNumbers->application(),
+                'entered_manually_by_id' => $request->user()->id,
+                'internal_notes' => [
+                    $this->noteEntry(
+                        'Entered manually by an admin: already onboarding on the old system.'
+                            .(filled($validated['note'] ?? null) ? ' '.$validated['note'] : ''),
+                        $request->user(),
+                    ),
+                ],
+            ]);
+
+            $provisioned = $hiringService->startOnboarding($application, (float) $validated['hourly_rate']);
+
+            if (filled($validated['sin_number'] ?? null)) {
+                $provisioned['teamMember']->update(['sin_number' => $validated['sin_number']]);
+            }
+
+            return [$application, $provisioned['rawPassword']];
+        });
+
+        ApplicationNotifier::onboardingStarted($application, $rawPassword);
+
+        AuditLogger::log('Added onboarding applicant', 'Applications', "Manually added application #{$application->id} ({$application->email}) at onboarding");
+
+        return to_route('admin.applications.show', $application)
+            ->with('success', 'Applicant added at onboarding. They have been emailed their login details and required documents.');
     }
 
     public function show(Application $application, ApplicationHiringService $hiringService): Response
@@ -123,7 +178,7 @@ class ApplicationController extends Controller
      * position requires, what the candidate has uploaded through their
      * profile, and what is still outstanding. Null until onboarding starts.
      *
-     * @return array{required_documents: array<int, string>, missing_documents: array<int, string>, has_sin: bool, sin_number: string|null, documents: array<int, array<string, mixed>>}|null
+     * @return array{team_member_id: int|null, required_documents: array<int, string>, missing_documents: array<int, string>, has_sin: bool, sin_number: string|null, documents: array<int, array<string, mixed>>}|null
      */
     private function onboardingFor(Application $application, ApplicationHiringService $hiringService): ?array
     {
@@ -151,6 +206,8 @@ class ApplicationController extends Controller
         }
 
         return [
+            // Lets the admin upload documents the clinic already holds.
+            'team_member_id' => $teamMember?->id,
             'required_documents' => $application->requiredDocuments(),
             'missing_documents' => $hiringService->missingDocuments($application),
             'has_sin' => $teamMember?->hasSin() ?? false,

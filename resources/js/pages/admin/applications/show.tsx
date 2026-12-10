@@ -11,6 +11,7 @@ import {
     Clock as ClockIcon,
     Heart,
     Pencil,
+    Upload,
     UserCheck2,
     Video,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { ApplicationStatusBadge } from '@/components/admin/application/badges';
 import DocumentsTab from '@/components/admin/application/documents-tab';
 import NotesTab from '@/components/admin/application/notes-tab';
 import OverviewTab from '@/components/admin/application/overview-tab';
+import UploadDocumentModal from '@/components/admin/team-member/upload-document-modal';
 import UpdateApplicationStatusModal from '@/components/admin/update-application-status-modal';
 import DocumentViewerModal from '@/components/document-viewer-modal';
 import type { ViewableDocument } from '@/components/document-viewer-modal';
@@ -73,6 +75,7 @@ export default function AdminApplicationShow({
     const missingDocuments = onboarding?.missing_documents ?? [];
     const hasSin = onboarding?.has_sin ?? false;
     const [showSin, setShowSin] = useState(false);
+    const [uploadOpen, setUploadOpen] = useState(false);
     const documentsComplete =
         isOnboarding && missingDocuments.length === 0 && hasSin;
 
@@ -405,7 +408,22 @@ export default function AdminApplicationShow({
                                     until they are hired.
                                 </p>
                             )}
+                            {application.entered_manually_by_id && (
+                                <p className="ml-8 text-sm">
+                                    Added manually from the old system, without
+                                    an application form or offer letter.
+                                </p>
+                            )}
                         </div>
+                        {isOnboarding && onboarding.team_member_id && (
+                            <Button
+                                variant="outline"
+                                className="rounded-[10px] bg-white"
+                                onClick={() => setUploadOpen(true)}
+                            >
+                                <Upload /> Upload a Document on File
+                            </Button>
+                        )}
                     </div>
 
                     <div className="mt-3 ml-8 grid gap-4 md:grid-cols-2">
@@ -689,6 +707,14 @@ export default function AdminApplicationShow({
                 document={documentToView}
                 onClose={() => setDocumentToView(null)}
             />
+            {onboarding?.team_member_id && (
+                <UploadDocumentModal
+                    teamMember={{ id: onboarding.team_member_id }}
+                    documentTypes={onboarding.required_documents}
+                    isOpen={uploadOpen}
+                    onClose={() => setUploadOpen(false)}
+                />
+            )}
         </div>
     );
 }

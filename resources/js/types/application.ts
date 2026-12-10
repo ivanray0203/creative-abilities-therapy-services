@@ -87,6 +87,8 @@ export interface Application {
     offer_accepted_at: string | null;
     offer_declined_at: string | null;
     onboarding_started_at: string | null;
+    /** Set when an admin entered someone already onboarding on the old system. */
+    entered_manually_by_id: number | null;
     created_at: string;
     updated_at: string;
 }
@@ -117,6 +119,8 @@ export interface OnboardingDocument {
  * candidate has been moved to onboarding.
  */
 export interface ApplicationOnboarding {
+    /** The candidate's team member, for uploading documents the clinic holds. */
+    team_member_id: number | null;
     required_documents: string[];
     missing_documents: string[];
     /** Whether the candidate has entered their SIN (required to hire). */

@@ -413,6 +413,143 @@ test('only an onboarding therapist can use the onboarding form', function () {
         ->assertForbidden();
 });
 
+test('an admin can add someone already onboarding on the old system', function () {
+    Mail::fake();
+
+    $admin = adminUser();
+    $career = Career::factory()->create(['position' => 'Behavioural & Developmental Aide', 'required_documents' => []]);
+
+    $response = $this->actingAs($admin)->post('/admin/applications/onboarding', [
+        'first_name' => 'Morgan',
+        'last_name' => 'Lee',
+        'email' => ' Morgan.Lee@Example.com ',
+        'phone' => '403-555-0100',
+        'position_id' => $career->id,
+        'hourly_rate' => '26.50',
+        'start_date' => '2026-12-15',
+        'sin_number' => '046 454 286',
+        'note' => 'Started paperwork in October.',
+    ])->assertSessionHasNoErrors();
+
+    $application = Application::where('email', 'morgan.lee@example.com')->firstOrFail();
+    $response->assertRedirect("/admin/applications/{$application->id}");
+
+    expect($application->application_status)->toBe('onboarding')
+        ->and($application->isManualEntry())->toBeTrue()
+        ->and($application->entered_manually_by_id)->toBe($admin->id)
+        ->and($application->position_applied)->toBe('Behavioural & Developmental Aide')
+        ->and($application->reference_number)->not->toBeNull()
+        ->and($application->onboarding_started_at)->not->toBeNull()
+        ->and($application->hasSignedOffer())->toBeFalse()
+        ->and($application->internal_notes[0]['note'])->toContain('Started paperwork in October.');
+
+    $teamMember = app(ApplicationHiringService::class)->teamMemberFor($application);
+    expect($teamMember->employment_status)->toBe('onboarding')
+        ->and((float) $teamMember->hourly_rate)->toBe(26.5)
+        ->and($teamMember->sin_number)->toBe('046454286')
+        ->and($teamMember->user->isOnboarding())->toBeTrue();
+
+    Mail::assertQueued(
+        LoginCredentialsMail::class,
+        fn (LoginCredentialsMail $mail): bool => $mail->hasTo('morgan.lee@example.com')
+            && $mail->password !== null
+            && $mail->requiredDocuments === $application->requiredDocuments(),
+    );
+
+    $this->actingAs($admin)->get("/admin/applications/{$application->id}")
+        ->assertInertia(fn ($page) => $page
+            ->where('application.entered_manually_by_id', $admin->id)
+            ->where('onboarding.team_member_id', $teamMember->id)
+            ->where('onboarding.has_sin', true)
+        );
+});
+
+test('a manually added applicant is hired once the clinic\'s documents are on file', function () {
+    Storage::fake('public');
+    Mail::fake();
+
+    $career = Career::factory()->create(['position' => 'Occupational Therapist (OT)', 'required_documents' => ['Professional License']]);
+
+    $this->actingAs(adminUser())->post('/admin/applications/onboarding', [
+        'first_name' => 'Sam',
+        'last_name' => 'Ortiz',
+        'email' => 'sam.ortiz@example.com',
+        'phone' => '403-555-0101',
+        'position_id' => $career->id,
+        'hourly_rate' => 60,
+        'sin_number' => '046454286',
+    ])->assertSessionHasNoErrors();
+
+    $application = Application::where('email', 'sam.ortiz@example.com')->firstOrFail();
+    $teamMember = app(ApplicationHiringService::class)->teamMemberFor($application);
+
+    // The admin uploads what the old system already holds; no offer letter is needed.
+    foreach ($application->requiredDocuments() as $documentType) {
+        $this->actingAs(adminUser())->post("/admin/team/{$teamMember->id}/documents", [
+            'type' => $documentType,
+            'file' => UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+    }
+
+    $this->actingAs(adminUser())->patch("/admin/applications/{$application->id}/status", [
+        'application_status' => 'hired',
+    ])->assertSessionHasNoErrors();
+
+    expect($application->refresh()->hired)->toBeTrue()
+        ->and($teamMember->refresh()->employment_status)->toBe('active');
+});
+
+test('adding an onboarding applicant needs the essentials and a new email', function () {
+    Mail::fake();
+
+    $existing = therapistUser();
+    $career = Career::factory()->create();
+
+    $this->actingAs(adminUser())->post('/admin/applications/onboarding', [])
+        ->assertSessionHasErrors(['first_name', 'last_name', 'email', 'phone', 'position_id', 'hourly_rate']);
+
+    $this->actingAs(adminUser())->post('/admin/applications/onboarding', [
+        'first_name' => 'Already',
+        'last_name' => 'Staff',
+        'email' => strtoupper($existing->email),
+        'phone' => '403-555-0102',
+        'position_id' => $career->id,
+        'hourly_rate' => 40,
+        'sin_number' => '1234',
+    ])->assertSessionHasErrors([
+        'email' => 'This email already has a portal account. Manage that person from the Team page.',
+        'sin_number' => 'Enter a 9-digit SIN.',
+    ]);
+
+    expect(Application::count())->toBe(0);
+    Mail::assertNothingQueued();
+});
+
+test('only an admin can add an onboarding applicant', function () {
+    $career = Career::factory()->create();
+
+    $this->actingAs(therapistUser())->post('/admin/applications/onboarding', [
+        'first_name' => 'Not',
+        'last_name' => 'Allowed',
+        'email' => 'not.allowed@example.com',
+        'phone' => '403-555-0103',
+        'position_id' => $career->id,
+        'hourly_rate' => 40,
+    ])->assertRedirect('/therapist');
+
+    expect(Application::count())->toBe(0);
+});
+
+test('the applications page offers the positions for a manual onboarding applicant', function () {
+    $career = Career::factory()->create(['position' => 'Psychologist']);
+
+    $this->actingAs(adminUser())->get('/admin/applications')
+        ->assertInertia(fn ($page) => $page
+            ->where('careers.0.id', $career->id)
+            ->where('careers.0.position', 'Psychologist')
+        );
+});
+
 test('hiring an onboarded candidate activates their team member and emails them', function () {
     Mail::fake();
 
