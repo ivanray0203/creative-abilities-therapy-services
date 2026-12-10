@@ -4,13 +4,16 @@ import {
     CheckCircle,
     ClipboardCheck,
     Eye,
+    UserPlus,
     Users,
     Video,
     XCircle,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import AddOnboardingApplicantModal from '@/components/admin/application/add-onboarding-applicant-modal';
 import { ApplicationStatusBadge } from '@/components/admin/application/badges';
+import type { CareerOption } from '@/components/admin/application-form';
 import UpdateApplicationStatusModal from '@/components/admin/update-application-status-modal';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +40,8 @@ interface ApplicationsIndexProps {
     applications: Paginated<Application>;
     stats: ApplicationStats;
     filters: { search: string; status: string };
+    /** The positions an admin can add an onboarding applicant for. */
+    careers: CareerOption[];
 }
 
 /** Admin hiring pipeline, ported from cats-frontend/src/pages/admin/ApplicationsPage.tsx. */
@@ -44,8 +49,10 @@ export default function AdminApplicationsIndex({
     applications,
     stats,
     filters,
+    careers,
 }: ApplicationsIndexProps) {
     const [search, setSearch] = useState(filters.search);
+    const [addOnboardingOpen, setAddOnboardingOpen] = useState(false);
     const [statusUpdate, setStatusUpdate] = useState<ApplicationStatus | ''>(
         '',
     );
@@ -98,7 +105,19 @@ export default function AdminApplicationsIndex({
                         Manage contractor applications and hiring process
                     </p>
                 </div>
+                <Button
+                    className="rounded-[10px]"
+                    onClick={() => setAddOnboardingOpen(true)}
+                >
+                    <UserPlus /> Add Onboarding Applicant
+                </Button>
             </div>
+
+            <AddOnboardingApplicantModal
+                careers={careers}
+                isOpen={addOnboardingOpen}
+                onClose={() => setAddOnboardingOpen(false)}
+            />
 
             <div className="grid grid-cols-3 gap-2 md:grid-cols-8 md:gap-6">
                 <Card className="p-2 text-center md:p-6">
